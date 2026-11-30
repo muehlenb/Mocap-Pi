@@ -1,0 +1,57 @@
+{
+    "units": "metres",
+    "markers": [
+        [
+            0.021049,
+            -0.063927,
+            -0.002827
+        ],
+        [
+            -0.001841,
+            -0.052776,
+            0.01574
+        ],
+        [
+            -0.002335,
+            0.009291,
+            -0.028911
+        ],
+        [
+            0.019229,
+            0.034103,
+            -0.008249
+        ],
+        [
+            -0.007223,
+            0.031286,
+            0.039253
+        ],
+        [
+            -0.028878,
+            0.042022,
+            -0.015006
+        ]
+    ],
+    "note": "Ball centres from cam_markers.csv, centred on their average. Type them into the UI in this order.",
+    "source": "C:\\Users\\red\\Desktop\\hiwi\\mocappi\\app\\build\\clang\\Debug\\cam_markers.csv",
+    "window": [
+        43.285384,
+        45.27707
+    ],
+    "seenPercent": [
+        93.8,
+        97.9,
+        88.3,
+        92.1,
+        85.8,
+        96.7
+    ],
+    "wander_mm": [
+        0.0433,
+        0.0468,
+        0.1184,
+        0.0389,
+        0.0414,
+        0.046
+    ]
+}

@@ -1,0 +1,49 @@
+{
+    "units": "metres",
+    "markers": [
+        [
+            0.041392,
+            0.053427,
+            0.015298
+        ],
+        [
+            0.018502,
+            0.064578,
+            0.033865
+        ],
+        [
+            0.018008,
+            0.126645,
+            -0.010786
+        ],
+        [
+            0.039572,
+            0.151457,
+            0.009876
+        ],
+        [
+            0.01312,
+            0.14864,
+            0.057378
+        ],
+        [
+            -0.008535,
+            0.159376,
+            0.003119
+        ]
+    ],
+    "note": "Balls relative to the tip (the origin), same order as measured_body.json. Type them into the UI; the host then tracks the tip.",
+    "tip_in_body_m": [
+        -0.0203426,
+        -0.1173543,
+        -0.0181253
+    ],
+    "pivot_m": [
+        -0.0000014,
+        -0.1199424,
+        0.000004
+    ],
+    "pivotRms_mm": 0.0606,
+    "poses": 6976,
+    "source": "C:\\Users\\red\\Desktop\\hiwi\\mocappi\\app\\build\\clang\\Debug\\cam_rigidBodies.csv"
+}
