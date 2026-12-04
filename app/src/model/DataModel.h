@@ -6,6 +6,7 @@
 #include "src/model/skeleton/Skeleton.h"
 
 #include "src/model/camera/Camera.h"
+#include "src/model/Channel.h"
 
 #include "src/util/Semaphore.h"
 
@@ -104,6 +105,17 @@ struct DataModel {
      * This semaphore is used to block concurrent write access.
      */
     Semaphore semaphore;
+
+    /**
+     * The only way for data between the UI thread and the processing
+     * thread (see Channel.h): the UI posts commands, the processing
+     * thread applies them at the start of a tick and publishes a
+     * snapshot at its end that the UI only reads.
+     *
+     * Note: Used by the tick loop in ProcessorCollection and by the UI,
+     * not by `processors`.
+     */
+    Channel channel;
     
     std::vector<Marker> getVisibleLabeledMarkers() {
         std::vector<Marker> visibleMarkers;

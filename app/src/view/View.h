@@ -601,8 +601,8 @@ public:
                 sphereMesh->render();
 
                 for(RigidBodyMarker& m : rb.markers){
-                    unlitColorShader->setUniform("color", Vec4f(1.f, 1.f, 1.f, 1.f));
-                    unlitColorShader->setUniform("model", pose * Mat4f::translation(m.position.x, m.position.y, m.position.z) * Mat4f::scale(0.0025f));
+                    unlitColorShader->setUniform("color", Vec4f(0.8f, 0.2f, 0.2f, 1.f));
+                    unlitColorShader->setUniform("model", pose * Mat4f::translation(m.position.x, m.position.y, m.position.z) * Mat4f::scale(0.003f));
                     sphereMesh->render();
                 }
             }

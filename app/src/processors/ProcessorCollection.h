@@ -110,4 +110,44 @@ struct ProcessorCollection {
 
 private:
     void reinitNetwork(DataModel& model);
+
+    /**
+     * Number of the current tick, counted from 1.
+     *
+     * Note: This and the following members are used by the processing
+     * thread only. The UI sees their values through the snapshot in
+     * model.channel (see Channel.h).
+     */
+    uint64_t tickNumber = 0;
+
+    /**
+     * Number of Ping commands applied since the start or the last
+     * ResetStats.
+     */
+    int appliedPingCount = 0;
+
+    /**
+     * Commands taken from model.channel at the start of a tick. Kept
+     * from tick to tick so its memory is reused.
+     */
+    std::vector<Command> commandsToApply;
+
+    /**
+     * Takes the commands the UI posted from model.channel and applies
+     * them in the order they were posted. Called at the start of every
+     * tick.
+     */
+    void applyCommands();
+
+    /**
+     * One function per command in Command (see Channel.h).
+     */
+    void applyCommand(const Ping& command);
+    void applyCommand(const ResetStats& command);
+
+    /**
+     * Fills a new snapshot with the values of this tick and publishes
+     * it on model.channel. Called at the end of every tick.
+     */
+    void publishSnapshot(steady_clock::time_point tickStartTime, int triangulatedPointCount);
 };

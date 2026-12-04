@@ -36,6 +36,15 @@ struct CalibrationPaneUI {
     static void render(DataModel& model, ProcessorCollection& processors){
         if(ImGui::CollapsingHeader("Calibration", ImGuiTreeNodeFlags_DefaultOpen)){
             ImGui::Text("Cameras: %i ", int(processors.cameraCalibrator->calibrations.size()));
+
+            std::shared_ptr<const Snapshot> snapshot = model.channel.getLatestSnapshot();
+            if(ImGui::Button("Ping##Channel")){
+                model.channel.postCommand(Ping{});
+            }
+            ImGui::SameLine();
+            ImGui::Text("Tick %llu | %.2f ms | points: %i | pings: %i",
+                        static_cast<unsigned long long>(snapshot->tickNumber), snapshot->tickDurationMs,
+                        snapshot->triangulatedPointCount, snapshot->appliedPingCount);
             ImGui::Separator();
 
             if(processors.cameraCalibrator->isOptimizingCalibration()){

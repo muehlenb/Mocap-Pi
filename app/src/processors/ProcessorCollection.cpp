@@ -44,6 +44,11 @@ ProcessorCollection::ProcessorCollection(DataModel& model)
                 measuredProcessingStartTime = now;
             }
 
+            // Start of the tick:
+            auto tickStartTime = steady_clock::now();
+            tickNumber++;
+            applyCommands();
+
             // Create a new model and update it at the end so the view doesn't read
             // models that are only particially updated:
             TickData tick = tickProvider->generateTick(cameraDataProvider->getHostTimestamp() - processingDelay);
@@ -62,6 +67,9 @@ ProcessorCollection::ProcessorCollection(DataModel& model)
             startTimeMeasure("Marker Triangulation");
             markerTriangulator->process(tick);
             endTimeMeasure("Marker Triangulation");
+
+            // Number of triangulated points for the snapshot:
+            int triangulatedPointCount = int(tick.markers.size());
 
             // Assign labels:
             startTimeMeasure("Marker Labeling");
@@ -91,6 +99,9 @@ ProcessorCollection::ProcessorCollection(DataModel& model)
 
             // Update the current model:
             model.lastTick = tick;
+
+            // End of the tick: publish a snapshot of plain values for the UI
+            publishSnapshot(tickStartTime, triangulatedPointCount);
 
             // Sleep (less cpu time when waiting active):
            // std::this_thread::sleep_for(milliseconds(1));
@@ -137,3 +148,31 @@ void ProcessorCollection::reinitNetwork(DataModel& model){
     // Scan again for camera devices:
     CameraNetworkUtils::scanRemoteCams();
 };
+
+void ProcessorCollection::applyCommands(){
+    model.channel.takeCommands(commandsToApply);
+
+    for(const Command& command : commandsToApply){
+        std::visit([this](const auto& typedCommand){ this->applyCommand(typedCommand); }, command);
+    }
+}
+
+void ProcessorCollection::applyCommand(const Ping&){
+    appliedPingCount++;
+}
+
+void ProcessorCollection::applyCommand(const ResetStats&){
+    appliedPingCount = 0;
+}
+
+void ProcessorCollection::publishSnapshot(steady_clock::time_point tickStartTime, int triangulatedPointCount){
+    float tickDurationMs = duration<float, std::milli>(steady_clock::now() - tickStartTime).count();
+
+    std::shared_ptr<Snapshot> snapshot = std::make_shared<Snapshot>();
+    snapshot->tickNumber = tickNumber;
+    snapshot->tickDurationMs = tickDurationMs;
+    snapshot->triangulatedPointCount = triangulatedPointCount;
+    snapshot->appliedPingCount = appliedPingCount;
+
+    model.channel.publishSnapshot(std::move(snapshot));
+}
