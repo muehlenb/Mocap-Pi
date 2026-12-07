@@ -17,13 +17,41 @@ public:
 
     bool enabled = true;
 
+    static constexpr const char* FILE_NAME = "cam_markers.csv";
+    static constexpr const char* FILE_HEADER = "Time,Count,x y z per marker (m)\n";
+
+    /**
+     * For New recording (ProcessorCollection), which renames the file in
+     * between: closes it, which writes out the rows still buffered, and
+     * returns whether it was open.
+     */
+    bool closeFile() {
+        const bool wasOpen = file.is_open();
+        file.close();
+        return wasOpen;
+    }
+
+    /**
+     * For New recording: opens the file fresh (emptied, with its header
+     * line) or appending (to go on with the same recording), and returns
+     * whether it is open. From then on process() never opens the file
+     * itself, so it is opened only while a command runs.
+     */
+    bool openFile(bool fresh) {
+        openAtFirstRow = false;
+        file.open(FILE_NAME, fresh ? std::ios::out | std::ios::trunc : std::ios::out | std::ios::app);
+        if(fresh)
+            file << FILE_HEADER;
+        return file.is_open();
+    }
+
     void process(TickData& tick) override {
         if(!enabled)
             return;
 
-        if(!file.is_open()){
-            file.open("cam_markers.csv");
-            file << "Time,Count,x y z per marker (m)\n";
+        if(!file.is_open() && openAtFirstRow){
+            file.open(FILE_NAME);
+            file << FILE_HEADER;
         }
 
         char value[64];
@@ -38,4 +66,10 @@ public:
 
 private:
     std::ofstream file;
+
+    /**
+     * Does process() open the file at its first row (the first recording
+     * of a run)? openFile() turns this off.
+     */
+    bool openAtFirstRow = true;
 };

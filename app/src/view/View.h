@@ -43,6 +43,8 @@
 #include "src/view/ui/menu/RigidBodyPaneUI.h"
 #include "src/view/ui/menu/SkeletonPaneUI.h"
 #include "src/view/ui/menu/NetworkPaneUI.h"
+#include "src/view/ui/menu/ViewPaneUI.h"
+#include "src/view/ui/menu/StatsPaneUI.h"
 
 #include "src/view/ui/elements/SwitchUI.h"
 
@@ -77,6 +79,10 @@ void drawLine(Vec4f start, Vec4f end){
 
     glDeleteVertexArrays(1, &VAO_LineDraw);
     glDeleteBuffers(1, &VBO_LineDraw);
+}
+
+inline Vec4f toVec4f(const SnapshotPosition& position){
+    return Vec4f(position.x, position.y, position.z, 1.f);
 }
 
 /**
@@ -114,6 +120,16 @@ class View {
     std::shared_ptr<Shader> unlitColorShader;
 
     std::shared_ptr<SkeletonRenderer> skeletonRenderer;
+
+    // Low-poly sphere for what is drawn hollow (as a wireframe):
+    std::shared_ptr<StaticMesh> hollowSphereMesh;
+
+    // Switches of the view layers and Hold view (see ViewPaneUI.h):
+    ViewLayerSettings viewLayerSettings;
+
+    // The snapshot the 3D view draws: the newest one, or while Hold view
+    // is on, the one that was the newest when it was switched on:
+    std::shared_ptr<const Snapshot> shownSnapshot;
 
 public:
     View(DataModel& model, ProcessorCollection& processors)
@@ -178,6 +194,7 @@ public:
         rayMesh = std::make_shared<StaticMesh>(CMAKE_SOURCE_DIR "/data/model/ray.obj");
         sphereMesh = std::make_shared<StaticMesh>(CMAKE_SOURCE_DIR "/data/model/sphere.obj");
         coordSystemMesh = std::make_shared<StaticMesh>(CMAKE_SOURCE_DIR "/data/model/coordinateSystem.obj");
+        hollowSphereMesh = std::make_shared<StaticMesh>(CMAKE_SOURCE_DIR "/data/model/sphere_low.obj");
         unlitColorShader = std::make_shared<Shader>(CMAKE_SOURCE_DIR "/shader/unlitColor.vert", CMAKE_SOURCE_DIR "/shader/unlitColor.frag");
 
         skeletonRenderer = std::make_shared<SkeletonRenderer>();
@@ -212,6 +229,10 @@ public:
         // Subtract right menu:
         display_w -= 2*MENU_WIDTH;
 
+        std::shared_ptr<const Snapshot> latestSnapshot = model.channel.getLatestSnapshot();
+        if(!viewLayerSettings.holdView || !shownSnapshot)
+            shownSnapshot = latestSnapshot;
+
         // Create the GUI:
         {
             // Start the Dear ImGui frame
@@ -235,11 +256,8 @@ public:
                 SwitchUI::render({"3D View", "Camera View"}, Settings::instance.leftTabOpenIdx);
                 ImGui::Separator();
                 if(Settings::instance.leftTabOpenIdx == 0){
-                    ImGui::Checkbox("Show 3D Markers", &Settings::instance.show3DMarkers);
+                    ViewPaneUI::render(viewLayerSettings, *shownSnapshot, *latestSnapshot, model.channel);
                     ImGui::Checkbox("Show Intersection", &Settings::instance.show3DIntersections);
-                    ImGui::Checkbox("Show Ground Truth", &Settings::instance.showGroundTruthMarkers);
-                    ImGui::Checkbox("Show Rays", &Settings::instance.showMarkerRays);
-                    ImGui::Checkbox("Show Rigid Bodies", &Settings::instance.showRigidBodies);
                 } else {
                     ImGui::Checkbox("Show Camera Infos", &Settings::instance.showCameraInfos);
                     ImGui::Checkbox("Show Camera Controls", &Settings::instance.showCameraControls);
@@ -296,6 +314,13 @@ public:
                 ImGui::Text("Ground Truth Distance: %.2f mm", float(processors.markerTriangulator->medianGroundTruthDistance * 1000));
                 ImGui::Text("3D Intersection Error: %.2f mm", float(processors.markerTriangulator->medianInnerClusterDistance * 1000));
                 ImGui::Text("Intersections per Cluster: %.2f", float(processors.markerTriangulator->meanClusterNum));
+                ImGui::Separator();
+                ImGui::Text("");
+                ImGui::Separator();
+            }
+
+            if(ImGui::CollapsingHeader("Stats", ImGuiTreeNodeFlags_DefaultOpen)){
+                StatsPaneUI::render(*latestSnapshot, model.channel);
                 ImGui::Separator();
                 ImGui::Text("");
                 ImGui::Separator();
@@ -368,7 +393,7 @@ public:
             if(Settings::instance.rightTabOpenIdx == 0){
                 NetworkPaneUI::render(model, processors);
             } else if(Settings::instance.rightTabOpenIdx == 1){
-                RigidBodyPaneUI::render(model, processors);
+                RigidBodyPaneUI::render(*latestSnapshot, model.channel);
             } else if(Settings::instance.rightTabOpenIdx == 2){
                 SkeletonPaneUI::render(model, processors);
             }
@@ -492,6 +517,9 @@ public:
         // by the distance to the scene mid point:
         Mat4f view = Mat4f::translation(0, 0, viewDistance) * rotationMat * Mat4f::translation(-viewTarget.x, -viewTarget.y, -viewTarget.z);
 
+        // The view layers of the shown snapshot
+        const ViewLayerData& layers = shownSnapshot->layers;
+
         // Render all the objects in the scene:
         {
             glDisable(GL_DEPTH_TEST);
@@ -509,79 +537,81 @@ public:
 
             skeletonRenderer->render(projection, view, model);
 
-            if(Settings::instance.showMarkerRays){
-                for(CameraFrame frame : model.lastTick.frames){
-                    if(model.cameras.count(frame.uniqueCamID) == 0)
-                        continue;
+            unlitColorShader->bind();
 
-                    Camera& camera = model.cameras[frame.uniqueCamID];
-                    CameraCalibration& calibration = camera.calibration;
-
-                    Vec4f color = Vec4f(0.f, 1.f, 1.f, 1.f);
-                    unlitColorShader->setUniform("model", calibration.getModelMatrix());
-                    unlitColorShader->setUniform("color", color);
-                    for(ImageMarker& marker : frame.markers){
-                        Vec4f m2D = marker.getCoordinates();
-                        Vec4f ray = calibration.getRay(m2D.x, m2D.y);
-                        drawLine(Vec4f(), Vec4f(ray.x * 5, ray.y * 5, ray.z * 5, 1));
-                    }
+            if(viewLayerSettings.showRays){
+                // Rays in world coordinates, computed by the processing thread
+                Vec4f color = Vec4f(0.f, 1.f, 1.f, 1.f);
+                unlitColorShader->setUniform("model", Mat4f());
+                unlitColorShader->setUniform("color", color);
+                for(int i = 0; i < layers.rayCount; ++i){
+                    drawLine(toVec4f(layers.rays[i].start), toVec4f(layers.rays[i].end));
                 }
             }
             glEnable(GL_DEPTH_TEST);
         }
 
-        if(Settings::instance.showGroundTruthMarkers){
-            unlitColorShader->setUniform("color", Vec4f(0.5f, 0.6f, 0.7f));
-            for(Vec4f p : model.lastTick.markersGTPos){
-                unlitColorShader->setUniform("model", Mat4f::translation(p.x, p.y, p.z) * Mat4f::scale(0.01f));
-                sphereMesh->render();
+        if(viewLayerSettings.showGroundTruth){
+            unlitColorShader->setUniform("color", Vec4f(1.f, 1.f, 1.f, 1.f));
+            glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
+            for(int i = 0; i < layers.groundTruthCount; ++i){
+                const SnapshotPosition& p = layers.groundTruth[i];
+                unlitColorShader->setUniform("model", Mat4f::translation(p.x, p.y, p.z) * Mat4f::scale(0.015f));
+                hollowSphereMesh->render();
             }
+            glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
         }
 
-        if(Settings::instance.show3DMarkers){
+        if(viewLayerSettings.showPointsInNoBody){
             // draw unlabeled markers
-            unlitColorShader->setUniform("color", Vec4f(0.65f, 0.65f, 0.65f));
-            for(Marker marker3D : model.markers){
-                if(marker3D.label.empty() && marker3D.obsoleteCounter == 0) {
-                    Vec4f p = marker3D.position;
+            unlitColorShader->setUniform("color", Vec4f(1.f, 0.f, 1.f, 1.f));
+            for(int i = 0; i < layers.pointCount; ++i){
+                const SnapshotPoint& marker3D = layers.points[i];
+                if(!marker3D.inBody) {
+                    const SnapshotPosition& p = marker3D.position;
                     unlitColorShader->setUniform("model", Mat4f::translation(p.x, p.y, p.z) * Mat4f::scale(0.01f));
                     sphereMesh->render();
                 }
             }
+        }
 
+        if(viewLayerSettings.showPointsInBody){
             // draw labeled markers, part of rigid bodies
-            unlitColorShader->setUniform("color", Vec4f(0.65f, 0.65f, 0.65f));
-            for(Marker marker : model.markers){
-                if(!marker.label.empty()) {
+            unlitColorShader->setUniform("color", Vec4f(0.6f, 0.6f, 0.6f, 1.f));
+            for(int i = 0; i < layers.pointCount; ++i){
+                const SnapshotPoint& marker = layers.points[i];
+                if(marker.inBody) {
                     //std::cout << marker3D.label << std::endl;
-                    Vec4f p = marker.position;
-                    unlitColorShader->setUniform("model", Mat4f::translation(p.x, p.y, p.z) * Mat4f::scale(0.04f));
-                    sphereMesh->render();
-                }
-            }
-
-            // draw selected markers
-            unlitColorShader->setUniform("color", Vec4f(1.f, 0.f, 0.f));
-            for(Marker marker : model.markers){
-                if( marker.isSelected == true) {
-                    //std::cout << marker3D.label << std::endl;
-                    Vec4f p = marker.position;
-                    unlitColorShader->setUniform("model", Mat4f::translation(p.x, p.y, p.z) * Mat4f::scale(0.04f));
+                    const SnapshotPosition& p = marker.position;
+                    unlitColorShader->setUniform("model", Mat4f::translation(p.x, p.y, p.z) * Mat4f::scale(0.01f));
                     sphereMesh->render();
                 }
             }
         }
 
-        if(Settings::instance.showRigidBodies){
-            for(RigidBody& rb : model.rigidBodies){
+        unlitColorShader->setUniform("color", Vec4f(1.f, 0.f, 0.f));
+        for(int i = 0; i < layers.pointCount; ++i){
+            const SnapshotPoint& marker = layers.points[i];
+            bool layerOn = marker.inBody ? viewLayerSettings.showPointsInBody : viewLayerSettings.showPointsInNoBody;
+            if( marker.isSelected == true && layerOn) {
+                //std::cout << marker3D.label << std::endl;
+                const SnapshotPosition& p = marker.position;
+                unlitColorShader->setUniform("model", Mat4f::translation(p.x, p.y, p.z) * Mat4f::scale(0.04f));
+                sphereMesh->render();
+            }
+        }
+
+        if(viewLayerSettings.showBodies){
+            for(int b = 0; b < layers.bodyCount; ++b){
+                const SnapshotBody& rb = layers.bodies[b];
                 if(!rb.bodyFound)
                     continue;
 
-                int i= rb.label == "Head" ? 0 : rb.label == "Hand Left" ? 1 : 2;
-
                 unlitColorShader->setUniform("model", Mat4f());
 
-                Mat4f pose = rb.pose;
+                Mat4f pose;
+                for(int k = 0; k < 16; ++k)
+                    pose.data[k] = rb.pose[k];
                 Vec4f position = pose.getPosition();
                 Vec4f xPos = position + pose * Vec4f(0.05f, 0.0, 0.0, 0.0);
                 Vec4f yPos = position + pose * Vec4f(0.f, 0.05f, 0.0, 0.0);
@@ -596,15 +626,35 @@ public:
                 unlitColorShader->setUniform("color", Vec4f(0.f, 0.f, 1.f, 1.f));
                 drawLine(position, zPos);
 
-                unlitColorShader->setUniform("color", Vec4f(i==0, i==1, i==2, 1.f));
-                unlitColorShader->setUniform("model", Mat4f::translation(position.x, position.y, position.z) * Mat4f::scale(0.005f));
-                sphereMesh->render();
-
-                for(RigidBodyMarker& m : rb.markers){
-                    unlitColorShader->setUniform("color", Vec4f(0.8f, 0.2f, 0.2f, 1.f));
-                    unlitColorShader->setUniform("model", pose * Mat4f::translation(m.position.x, m.position.y, m.position.z) * Mat4f::scale(0.003f));
+                unlitColorShader->setUniform("color", Vec4f(0.4f, 0.7f, 1.f, 1.f));
+                for(int m = 0; m < rb.ballCount; ++m){
+                    const SnapshotPosition& ball = rb.balls[m];
+                    unlitColorShader->setUniform("model", Mat4f::translation(ball.x, ball.y, ball.z) * Mat4f::scale(0.006f));
                     sphereMesh->render();
                 }
+            }
+        }
+
+        if(viewLayerSettings.showTips){
+            unlitColorShader->setUniform("color", Vec4f(1.f, 0.85f, 0.f, 1.f));
+            for(int b = 0; b < layers.bodyCount; ++b){
+                const SnapshotBody& rb = layers.bodies[b];
+                if(!rb.bodyFound)
+                    continue;
+
+                unlitColorShader->setUniform("model", Mat4f::translation(rb.tip.x, rb.tip.y, rb.tip.z) * Mat4f::scale(0.005f));
+                sphereMesh->render();
+            }
+        }
+
+        if(viewLayerSettings.showTipTrail){
+            unlitColorShader->setUniform("model", Mat4f());
+            unlitColorShader->setUniform("color", Vec4f(1.f, 0.85f, 0.f, 1.f));
+            for(int i = 1; i < layers.tipTrailCount; ++i){
+                const SnapshotTrailEntry& from = layers.tipTrail[i - 1];
+                const SnapshotTrailEntry& to = layers.tipTrail[i];
+                if(from.bodyFound && to.bodyFound)
+                    drawLine(toVec4f(from.tip), toVec4f(to.tip));
             }
         }
 

@@ -27,6 +27,51 @@ public:
     GroundTruthEvaluator(DataModel& model)
         : Processor(model) {}
 
+    /**
+     * Forgets the tip errors kept for the body at this address and sets
+     * its tip error and P99 to unknown. The history is kept by address,
+     * so ProcessorCollection calls this when the body's balls are
+     * replaced and when another body takes its place in
+     * model.rigidBodies (RemoveBody, AddBody); its P99 would otherwise
+     * go on with the old balls' or the other body's errors.
+     */
+    void forgetBody(RigidBody* rb) {
+        history.erase(rb);
+        rb->groundTruthTipError = -1.f;
+        rb->groundTruthTipErrorP99 = -1.f;
+    }
+
+    /**
+     * The CSV file in the working directory, and its header line.
+     */
+    static constexpr const char* FILE_NAME = "cam_groundTruthErrors.csv";
+    static constexpr const char* FILE_HEADER = "Time,Found,TipError_mm,CentroidError_mm,RotationError_deg,Inliers,WrongIdentity,RigidBody\n";
+
+    /**
+     * For New recording (ProcessorCollection), which renames the file in
+     * between: closes it, which writes out the rows still buffered, and
+     * returns whether it was open.
+     */
+    bool closeFile() {
+        const bool wasOpen = file.is_open();
+        file.close();
+        return wasOpen;
+    }
+
+    /**
+     * For New recording: opens the file fresh (emptied, with its header
+     * line) or appending (to go on with the same recording), and returns
+     * whether it is open. From then on process() never opens the file
+     * itself, so it is opened only while a command runs.
+     */
+    bool openFile(bool fresh) {
+        openAtFirstRow = false;
+        file.open(FILE_NAME, fresh ? std::ios::out | std::ios::trunc : std::ios::out | std::ios::app);
+        if(fresh)
+            file << FILE_HEADER;
+        return file.is_open();
+    }
+
     void process(TickData& tick) override {
         const size_t count = tick.markersGTPos.size();
 
@@ -58,9 +103,11 @@ public:
             }
             const Eigen::Matrix4d truePose = Eigen::umeyama(body, truth, false);
 
-            if(!file.is_open()){
-                file.open("cam_groundTruthErrors.csv");
-                file << "Time,Found,TipError_mm,CentroidError_mm,RotationError_deg,Inliers,WrongIdentity,RigidBody\n";
+            // The first file of a run is opened at its first row, as
+            // before; after a New recording only openFile() opens it:
+            if(!file.is_open() && openAtFirstRow){
+                file.open(FILE_NAME);
+                file << FILE_HEADER;
             }
 
             char row[160];
@@ -110,4 +157,10 @@ public:
 private:
     std::ofstream file;
     std::unordered_map<RigidBody*, std::deque<float>> history;
+
+    /**
+     * Does process() open the file at its first row (the first recording
+     * of a run)? openFile() turns this off.
+     */
+    bool openAtFirstRow = true;
 };

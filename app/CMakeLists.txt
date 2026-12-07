@@ -109,6 +109,8 @@ set(HEADERS
     src/processors/rigid/RigidBodyDetector.h
     src/processors/rigid/GroundTruthEvaluator.h
     src/processors/rigid/RigidBodyDefiner.h
+    src/processors/rigid/BodyMeasurer.h
+    src/processors/rigid/PivotCalibrator.h
     src/processors/skeleton/SkeletalFitter.h
 
     # View:
@@ -121,6 +123,8 @@ set(HEADERS
     src/view/ui/menu/RigidBodyPaneUI.h
     src/view/ui/menu/SkeletonPaneUI.h
     src/view/ui/menu/NetworkPaneUI.h
+    src/view/ui/menu/StatsPaneUI.h
+    src/view/ui/menu/ViewPaneUI.h
 
     # Switch
     src/view/ui/elements/SwitchUI.h
@@ -187,6 +191,8 @@ set(SOURCES
     src/processors/marker/MarkerPersistor.cpp
     src/processors/marker/RawMarkerTriangulator.cpp
     src/processors/skeleton/SkeletalFitter.cpp
+    src/processors/rigid/BodyMeasurer.cpp
+    src/processors/rigid/PivotCalibrator.cpp
 
     # GL stuff
     src/util/gl/Shader.cpp

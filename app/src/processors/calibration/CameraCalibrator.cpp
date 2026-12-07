@@ -70,11 +70,13 @@ void CameraCalibrator::calculateStatistics(){
     }
 }
 
-void CameraCalibrator::saveCalibration(){
+bool CameraCalibrator::saveCalibration(const std::filesystem::path& file){
     nlohmann::json json_to_save = calibrations;
-    std::ofstream output_file("calibration.json");
+    std::ofstream output_file(file);
     output_file << json_to_save.dump(4);
     output_file.close();
+
+    return !output_file.fail();
 }
 
 void CameraCalibrator::loadCalibration(){
@@ -661,4 +663,10 @@ void CameraCalibrator::calibrate(){
     if(registerWithGroundTruth)
         groundTruthRegistration();
     saveCalibration();
+
+    const std::filesystem::path stampedFile = stampedFileName("calibration.json", freeFileStamp({"calibration.json"}, std::time(nullptr)));
+    if(saveCalibration(stampedFile))
+        std::cout << "Calibration also saved as " << stampedFile.string() << std::endl;
+    else
+        std::cout << "Calibration NOT saved as " << stampedFile.string() << ": the file could not be written." << std::endl;
 }

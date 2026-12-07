@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <unordered_map>
@@ -596,6 +597,52 @@ public:
     bool shouldWriteRBs = false;
     std::ofstream rbFileStream;
 
+    /**
+     * The CSV file in the working directory, and its header line.
+     */
+    static constexpr const char* FILE_NAME = "cam_rigidBodies.csv";
+    static constexpr const char* FILE_HEADER = "Time,RigidBody,Found,Position,Quaternion\n";
+
+    /**
+     * For New recording (ProcessorCollection), which renames the file in
+     * between: closes it, which writes out the rows still buffered, and
+     * returns whether it was open.
+     */
+    bool closeFile() {
+        const bool wasOpen = rbFileStream.is_open();
+        rbFileStream.close();
+        return wasOpen;
+    }
+
+    /**
+     * For New recording: opens the file fresh (emptied, with its header
+     * line) or appending (to go on with the same recording), and returns
+     * whether it is open. From then on process() never opens the file
+     * itself, so it is opened only while a command runs. The rows still
+     * start with the first found body (shouldWriteRBs), as before.
+     */
+    bool openFile(bool fresh) {
+        openAtFirstRow = false;
+        rbFileStream.open(FILE_NAME, fresh ? std::ios::out | std::ios::trunc : std::ios::out | std::ios::app);
+        if(fresh)
+            rbFileStream << FILE_HEADER;
+        return rbFileStream.is_open();
+    }
+
+    /**
+     * Does process() open the file when the first body is found (the
+     * first recording of a run)? openFile() turns this off.
+     */
+    bool openAtFirstRow = true;
+
+    /**
+     * One entry per entry of model.markers, which MarkerPersistor copies
+     * from tick.markers in the same order: true if a body found in the
+     * last process() used that point for its pose. A point no body used
+     * is a candidate ghost. Read by ProcessorCollection for the view.
+     */
+    std::vector<bool> markerInBody;
+
     void invalidateRigidBody(RigidBody* rb) {
         tripletCache.erase(rb);
         states.erase(rb);
@@ -631,9 +678,11 @@ public:
             if(rb->bodyFound && !shouldWriteRBs){
                 shouldWriteRBs = true;
 
-                if(!rbFileStream.is_open()){
-                    rbFileStream.open("cam_rigidBodies.csv");
-                    rbFileStream << "Time,RigidBody,Found,Position,Quaternion" << "\n";
+                // The first file of a run is opened here, as before; after
+                // a New recording only openFile() opens it:
+                if(!rbFileStream.is_open() && openAtFirstRow){
+                    rbFileStream.open(FILE_NAME);
+                    rbFileStream << FILE_HEADER;
                 }
             }
 
@@ -641,5 +690,8 @@ public:
                 rbFileStream << tick.timestamp << "," << rb->label << "," << rb->bodyFound << "," << rb->pose.getPosition() << "," << rb->pose.getQuaternion() << "\n";
             }
         }
+
+        // Keep which points the found bodies used (see markerInBody):
+        markerInBody = usedCandidates;
     }
 };
