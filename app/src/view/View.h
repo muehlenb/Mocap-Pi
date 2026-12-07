@@ -85,6 +85,15 @@ inline Vec4f toVec4f(const SnapshotPosition& position){
     return Vec4f(position.x, position.y, position.z, 1.f);
 }
 
+inline bool isCameraEnabled(const Snapshot& snapshot, int cameraId){
+    for(int i = 0; i < snapshot.cameraCount; ++i){
+        if(snapshot.cameras[i].cameraId == cameraId){
+            return snapshot.cameras[i].enabled;
+        }
+    }
+    return true;
+}
+
 /**
  * The main view class using ImGUI and OpenGL
  */
@@ -527,10 +536,11 @@ public:
 
             unlitColorShader->setUniform("projection", projection);
             unlitColorShader->setUniform("view", view);
-            unlitColorShader->setUniform("color", Vec4f(1,0,0));
 
             for(auto& camEntry : model.cameras){
                 CameraCalibration& calibration = camEntry.second.calibration;
+                const bool enabled = isCameraEnabled(*shownSnapshot, static_cast<int>(camEntry.first));
+                unlitColorShader->setUniform("color", enabled ? Vec4f(1,0,0) : Vec4f(0.5f, 0.5f, 0.5f));
                 unlitColorShader->setUniform("model", calibration.getModelMatrix() * Mat4f::scale(0.1f));
                 cameraMesh->render(GL_TRIANGLES);
             }
