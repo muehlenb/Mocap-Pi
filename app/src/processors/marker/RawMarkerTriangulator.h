@@ -10,8 +10,8 @@
 
 #include "src/util/math/Vec4.h"
 
-#define MAX_INTERSECTION_DISTANCE 0.004
-#define MAX_CLUSTER_DISTANCE 0.01
+#define MAX_INTERSECTION_DISTANCE 0.001
+#define MAX_CLUSTER_DISTANCE 0.005
 #define MIN_RAY_INTERSECTIONS 2
 
 /**
@@ -52,8 +52,12 @@ class RawMarkerTriangulator : public Processor {
 
     /**
      * Returns all Rays in world space of all cameras.
+     *
+     * With leaveOutIgnoredCameras, a camera with Camera::ignore set gives
+     * no rays. Its frame stays in frames, so the frame indices in
+     * ImageMarkerId stay right.
      */
-    static std::vector<Ray> getAllRays(std::map<int, Camera>& cameras, std::vector<CameraFrame>& frames);
+    static std::vector<Ray> getAllRays(std::map<int, Camera>& cameras, std::vector<CameraFrame>& frames, bool leaveOutIgnoredCameras);
 
     /**
      * Returns all intersection of the given rays (which are <Position, Direction> pairs).
@@ -75,6 +79,7 @@ public:
 
     /**
      * Reads the 2D markers and generates 3D markers from it.
+     * Leaves out the blobs of the cameras switched off (Camera::ignore).
      */
     virtual void process(TickData& tick) override;
 
@@ -82,13 +87,17 @@ public:
      * Triangulates the given cameras & markerPakets, and calculates statistics
      * if markerGTPos + medianGroundTruthDistance or medianInnerClusterDistance
      * or meanClusterNum are given.
+     *
+     * With leaveOutIgnoredCameras, the cameras switched off (Camera::ignore)
+     * are left out, as process() does; without it, every camera is used.
      */
     static std::vector<RawMarker> generateUnlabeled3DMarkers(
         DataModel& model,
         TickData& tick,
         float* medianInnerClusterDistance = nullptr,
         float* meanClusterNum = nullptr,
-        float* medianGroundTruthDistance = nullptr
+        float* medianGroundTruthDistance = nullptr,
+        bool leaveOutIgnoredCameras = false
     );
 
     /**

@@ -53,6 +53,8 @@ class RigidBodyDefiner : public Processor {
     size_t frameSerial = 0;
     size_t activeMarkerCount = 0;
 
+    int activeBodyId = -1;
+
 public:
     struct Feedback {
         size_t accepted = 0;
@@ -65,6 +67,8 @@ public:
     };
 
     Feedback feedback;
+
+    size_t committedDefinitions = 0;
 
     explicit RigidBodyDefiner(DataModel& model) : Processor(model) {}
 
@@ -223,6 +227,7 @@ private:
 
     void reset(RigidBody* body, RigidBodyDefinitionMode mode) {
         activeBody = body;
+        activeBodyId = body ? body->id : -1;
         activeMode = mode;
         activeMarkerCount = body ? body->markers.size() : 0;
         history.clear();
@@ -377,7 +382,8 @@ private:
         result.reserve(n);
         for (size_t i = 0; i < n; ++i) {
             const Vec3 local = R.transpose() * (points[i] - origin);
-            RigidBodyMarker marker(Vec4f(float(local.x()), float(local.y()), float(local.z()), 1.0f));
+            // To 6 decimals, as bodies.json keeps them (see roundTo6Decimals):
+            RigidBodyMarker marker(Vec4f(roundTo6Decimals(local.x()), roundTo6Decimals(local.y()), roundTo6Decimals(local.z()), 1.0f));
             marker.id = int(i);
             result.push_back(marker);
         }
@@ -398,6 +404,7 @@ private:
         reference = std::move(newReference);
         feedback.lastDefinitionRms = rms;
         ++feedback.definitions;
+        ++committedDefinitions;
         feedback.status = "Definition updated";
     }
 
@@ -409,7 +416,7 @@ public:
             if (&rb == model.redefineRigidBody) { target = &rb; break; }
         if (!target && model.redefineRigidBody) model.redefineRigidBody = nullptr;
         const auto mode = model.redefineRigidBodyMode;
-        if (target != activeBody || mode != activeMode || (target && target->markers.size() != activeMarkerCount)) reset(target, mode);
+        if (target != activeBody || (target && target->id != activeBodyId) || mode != activeMode || (target && target->markers.size() != activeMarkerCount)) reset(target, mode);
         if (!target) return;
 
         // Expire samples based on their actual age, including rejected/missing ticks.

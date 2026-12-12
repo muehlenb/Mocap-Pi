@@ -17,6 +17,8 @@
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 
+#include <cstdio>
+
 #include "src/view/ViewData.h"
 #include "src/model/DataModel.h"
 #include "src/processors/ProcessorCollection.h"
@@ -269,6 +271,13 @@ public:
                 }
             }
         }
+
+        static std::map<int, int> lastFrame;
+
+        if(lastFrame.count(frame.uniqueCamID) && lastFrame[frame.uniqueCamID] == currentFrame)
+            printf("DUPLICATE: Camera %d in ImGui frame %d\n", frame.uniqueCamID, currentFrame);
+
+        lastFrame[frame.uniqueCamID] = currentFrame;
 
         ImGui::End();
     }

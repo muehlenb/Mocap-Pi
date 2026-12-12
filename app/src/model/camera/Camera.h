@@ -40,6 +40,11 @@ struct Camera {
 
     /**
      * Should this camera be ignored in triangulation?
+     *
+     * Written only by the processing thread, from the SetCameraEnabled
+     * command. Read by RawMarkerTriangulator::process (the
+     * camera's blobs give no rays) and by ProcessorCollection for the rays
+     * layer and the snapshot. The calibration is not touched.
      */
     bool ignore = false;
 
