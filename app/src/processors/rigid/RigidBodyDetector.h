@@ -36,10 +36,10 @@ public:
 
     int minimumTrackingInliers = 3;
 
-    float maximumLenientResidual = 0.001f;
+    float maximumLenientResidual = 0.004f;
 
     // Maximum allowed edge-length error between every pair of final inliers (meter):
-    float finalPairTolerance = 0.002f;
+    float finalPairTolerance = 0.008f;
 
     // Reject very small / almost collinear seed triangles:
     float minimumTripletArea = 0.0001f;
