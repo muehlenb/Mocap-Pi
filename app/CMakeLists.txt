@@ -13,22 +13,13 @@ endif ()
 # Define the project:
 project(MocapFramework C CXX)
 
-# CCache:
-find_program(CCACHE_PROGRAM ccache)
-if(CCACHE_PROGRAM)
-    message(STATUS "Using ccache: ${CCACHE_PROGRAM}")
-    set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
-    set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
-endif()
-
 # Set C++ stardard:
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# cmake does this automatically
 if(MSVC)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /std:c++20")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /std:c++17")
 endif(MSVC)
 
 # Enable automatic include of generated files (like paths.h):
@@ -60,13 +51,12 @@ find_package(nlohmann_json 3.2.0 REQUIRED)
 # LibSSH:
 find_package(libssh CONFIG REQUIRED)
 
-# to compile the helper tool conveniently
-option(MOCAP_BUILD_TOOLS "Build helper tools under tools/" ON)
-if(MOCAP_BUILD_TOOLS)
-    add_subdirectory(
-        ${CMAKE_CURRENT_SOURCE_DIR}/../utils/DummyMarkerSender
-        ${CMAKE_CURRENT_BINARY_DIR}/utils/DummyMarkerSender
-        ) # can add more tools later
+# CCache:
+find_program(CCACHE_PROGRAM ccache)
+if(CCACHE_PROGRAM)
+    message(STATUS "Using ccache: ${CCACHE_PROGRAM}")
+    set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
 endif()
 
 # Define all header files we want to compile:
@@ -104,13 +94,9 @@ set(HEADERS
     src/processors/output/JSONStreamer.h
 
     src/processors/marker/MarkerPersistor.h
-    src/processors/marker/MarkerLogger.h
     src/processors/marker/RawMarkerTriangulator.h
     src/processors/rigid/RigidBodyDetector.h
-    src/processors/rigid/GroundTruthEvaluator.h
     src/processors/rigid/RigidBodyDefiner.h
-    src/processors/rigid/BodyMeasurer.h
-    src/processors/rigid/PivotCalibrator.h
     src/processors/skeleton/SkeletalFitter.h
 
     # View:
@@ -123,8 +109,6 @@ set(HEADERS
     src/view/ui/menu/RigidBodyPaneUI.h
     src/view/ui/menu/SkeletonPaneUI.h
     src/view/ui/menu/NetworkPaneUI.h
-    src/view/ui/menu/StatsPaneUI.h
-    src/view/ui/menu/ViewPaneUI.h
 
     # Switch
     src/view/ui/elements/SwitchUI.h
@@ -191,8 +175,10 @@ set(SOURCES
     src/processors/marker/MarkerPersistor.cpp
     src/processors/marker/RawMarkerTriangulator.cpp
     src/processors/skeleton/SkeletalFitter.cpp
-    src/processors/rigid/BodyMeasurer.cpp
-    src/processors/rigid/PivotCalibrator.cpp
+
+    # View:
+    src/view/View.cpp
+    src/view/ViewData.cpp
 
     # GL stuff
     src/util/gl/Shader.cpp
@@ -220,8 +206,6 @@ include_directories(src src/util/math lib/stb_image lib/tiny_obj_loader lib/ukf/
 
 # Define executables with source files and resources:
 add_executable(MocapFramework ${SOURCES} ${HEADERS} ${RESOURCES} src/pch.cpp)
-
-include(CMakeLocal.txt OPTIONAL)
 
 target_compile_definitions(MocapFramework PRIVATE UKF_SINGLE_PRECISION)
 

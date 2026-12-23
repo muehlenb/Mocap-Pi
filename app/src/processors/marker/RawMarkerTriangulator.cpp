@@ -2,7 +2,7 @@
 
 using namespace std::chrono;
 
-std::vector<RawMarkerTriangulator::Ray> RawMarkerTriangulator::getAllRays(std::map<int, Camera>& cameras, std::vector<CameraFrame>& frames, bool leaveOutIgnoredCameras){
+std::vector<RawMarkerTriangulator::Ray> RawMarkerTriangulator::getAllRays(std::map<int, Camera>& cameras, std::vector<CameraFrame>& frames){
     if(cameras.empty() || frames.empty())
         return std::vector<Ray>();
 
@@ -20,7 +20,7 @@ std::vector<RawMarkerTriangulator::Ray> RawMarkerTriangulator::getAllRays(std::m
         if(frames[i].valid){
             auto camera = cameras.find(frames[i].uniqueCamID);
 
-            if(camera != cameras.end() && !(leaveOutIgnoredCameras && camera->second.ignore)){
+            if(camera != cameras.end()){
                 CameraCalibration& calibration = camera->second.calibration;
                 CameraFrame& frame = frames[i];
 
@@ -164,13 +164,12 @@ std::vector<RawMarker> RawMarkerTriangulator::generateUnlabeled3DMarkers(
     TickData& tick,
     float* medianInnerClusterDistance,
     float* meanClusterNum,
-    float* medianGroundTruthDistance,
-    bool leaveOutIgnoredCameras
+    float* medianGroundTruthDistance
     ){
 
 
     // Get all rays (unprojected markers) of all cameras:
-    std::vector<Ray> allRays = getAllRays(model.cameras, tick.frames, leaveOutIgnoredCameras);
+    std::vector<Ray> allRays = getAllRays(model.cameras, tick.frames);
 
     // Get all intersections between that rays (of different cameras):
     std::vector<Intersection> intersections = getIntersections(allRays);
@@ -307,7 +306,7 @@ std::vector<RawMarker> RawMarkerTriangulator::generateUnlabeled3DMarkers(
 }
 
 void RawMarkerTriangulator::process(TickData& tick){
-    tick.markers = generateUnlabeled3DMarkers(model, tick, &medianInnerClusterDistance, &meanClusterNum, &medianGroundTruthDistance, true);
+    tick.markers = generateUnlabeled3DMarkers(model, tick, &medianInnerClusterDistance, &meanClusterNum, &medianGroundTruthDistance);
 
     // if(tick.markers.size() == 3){
     //     std::cout << tick.markers[0].position.distanceTo(tick.markers[1].position) << " " << tick.markers[1].position.distanceTo(tick.markers[2].position) << std::endl;

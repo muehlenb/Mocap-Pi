@@ -31,5 +31,5 @@ struct ViewData {
     }
 
 private:
-    static inline ViewData* instance{nullptr};
+    static ViewData* instance;
 };

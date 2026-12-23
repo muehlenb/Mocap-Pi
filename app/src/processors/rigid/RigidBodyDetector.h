@@ -4,7 +4,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <fstream>
 #include <iostream>
 #include <limits>
 #include <unordered_map>
@@ -34,12 +33,8 @@ public:
     float maximumRms = 0.01f;
     float minimumSecondEigenvalueRatio = 0.001f;
 
-    int minimumTrackingInliers = 3;
-
-    float maximumLenientResidual = 0.001f;
-
     // Maximum allowed edge-length error between every pair of final inliers (meter):
-    float finalPairTolerance = 0.002f;
+    float finalPairTolerance = 0.008f;
 
     // Reject very small / almost collinear seed triangles:
     float minimumTripletArea = 0.0001f;
@@ -231,7 +226,9 @@ private:
         return worst;
     }
 
-    bool pruneAndRefit(std::vector<Match>& matches, Mat4f& pose, size_t minimum) const {
+    bool pruneAndRefit(RigidBody* rb, std::vector<Match>& matches, Mat4f& pose) const {
+        const size_t minimum = requiredInliers(rb);
+
         if(matches.size() < minimum || observability(matches) < minimumSecondEigenvalueRatio
             || !rigidTransform(matches, pose))
             return false;
@@ -352,13 +349,10 @@ private:
         return matches;
     }
 
-    Fit evaluatePose(RigidBody* rb, const Mat4f& initialPose, const std::vector<int>& candidates, int minimumMatches) const {
-        
+    Fit evaluatePose(RigidBody* rb, const Mat4f& initialPose, const std::vector<int>& candidates) const {
         Fit result;
 
-        const size_t minimum = size_t(std::max(3, minimumMatches));
-
-        if(candidates.size() < minimum)
+        if(candidates.size() < size_t(requiredInliers(rb)))
             return result;
 
         if(!initialPose.isFinite())
@@ -372,7 +366,7 @@ private:
         for(int iteration = 0; iteration < iterations; ++iteration){
             matches = assignInliers(rb, pose, candidates);
 
-            if(matches.size() < minimum)
+            if(matches.size() < size_t(requiredInliers(rb)))
                 return Fit{};
 
             if(observability(matches) < minimumSecondEigenvalueRatio)
@@ -383,7 +377,7 @@ private:
         }
 
         matches = assignInliers(rb, pose, candidates);
-        if(matches.size() < minimum)
+        if(matches.size() < size_t(requiredInliers(rb)))
             return Fit{};
 
         result.observability = observability(matches);
@@ -393,10 +387,10 @@ private:
         if(!rigidTransform(matches, result.pose)) return Fit{};
 
         matches = assignInliers(rb, result.pose, candidates);
-        if(matches.size() < minimum)
+        if(matches.size() < size_t(requiredInliers(rb)))
             return Fit{};
 
-        if(!pruneAndRefit(matches, result.pose, minimum))
+        if(!pruneAndRefit(rb, matches, result.pose))
             return Fit{};
 
         result.observability = observability(matches);
@@ -483,7 +477,7 @@ private:
                             if(!rigidTransform(seed, hypothesis))
                                 continue;
 
-                            Fit fit = evaluatePose(rb, hypothesis, candidates, requiredInliers(rb));
+                            Fit fit = evaluatePose(rb, hypothesis, candidates);
 
                             if(betterFit(fit, best))
                                 best = std::move(fit);
@@ -513,26 +507,6 @@ private:
         }
     }
 
-    bool tightenLenientFit(Fit& fit, size_t minimum) const {
-        while(true){
-            size_t worst = 0;
-            float worstResidual = 0.f;
-            for(size_t i = 0; i < fit.inliers.size(); ++i){
-                const float residual = (fit.pose * fit.inliers[i].source).distanceTo(fit.inliers[i].target);
-                if(residual > worstResidual){ worstResidual = residual; worst = i; }
-            }
-            if(worstResidual <= maximumLenientResidual)
-                return true;
-            if(fit.inliers.size() <= minimum)
-                return false;
-            fit.inliers.erase(fit.inliers.begin() + worst);
-            fit.observability = observability(fit.inliers);
-            if(fit.observability < minimumSecondEigenvalueRatio || !rigidTransform(fit.inliers, fit.pose))
-                return false;
-            fit.rms = poseRms(fit.pose, fit.inliers);
-        }
-    }
-
     void updateBody(RigidBody* rb, std::vector<bool>& usedCandidates) {
         if(model.redefineRigidBody == rb){
             invalidateRigidBody(rb);
@@ -550,11 +524,7 @@ private:
         Fit fit;
 
         if(state.foundLastFrame){
-            const int trackingInliers = std::min(requiredInliers(rb), std::max(3, minimumTrackingInliers));
-            fit = evaluatePose(rb, state.lastPose, candidates, trackingInliers);
-
-            if(fit.valid && trackingInliers < requiredInliers(rb) && !tightenLenientFit(fit, size_t(trackingInliers)))
-                fit = Fit{};
+            fit = evaluatePose(rb, state.lastPose, candidates);
         }
 
         if(!fit.valid){
@@ -565,7 +535,6 @@ private:
             state.foundLastFrame = false;
             rb->bodyFound = false;
             ++rb->notSeenSince;
-            rb->inlierCount = 0;
 
             return;
         }
@@ -573,7 +542,6 @@ private:
         rb->pose = fit.pose;
         rb->bodyFound = true;
         rb->notSeenSince = 0;
-        rb->inlierCount = int(fit.inliers.size());
         state.lastPose = fit.pose;
         state.foundLastFrame = true;
 
@@ -596,52 +564,6 @@ public:
 
     bool shouldWriteRBs = false;
     std::ofstream rbFileStream;
-
-    /**
-     * The CSV file in the working directory, and its header line.
-     */
-    static constexpr const char* FILE_NAME = "cam_rigidBodies.csv";
-    static constexpr const char* FILE_HEADER = "Time,RigidBody,Found,Position,Quaternion\n";
-
-    /**
-     * For New recording (ProcessorCollection), which renames the file in
-     * between: closes it, which writes out the rows still buffered, and
-     * returns whether it was open.
-     */
-    bool closeFile() {
-        const bool wasOpen = rbFileStream.is_open();
-        rbFileStream.close();
-        return wasOpen;
-    }
-
-    /**
-     * For New recording: opens the file fresh (emptied, with its header
-     * line) or appending (to go on with the same recording), and returns
-     * whether it is open. From then on process() never opens the file
-     * itself, so it is opened only while a command runs. The rows still
-     * start with the first found body (shouldWriteRBs), as before.
-     */
-    bool openFile(bool fresh) {
-        openAtFirstRow = false;
-        rbFileStream.open(FILE_NAME, fresh ? std::ios::out | std::ios::trunc : std::ios::out | std::ios::app);
-        if(fresh)
-            rbFileStream << FILE_HEADER;
-        return rbFileStream.is_open();
-    }
-
-    /**
-     * Does process() open the file when the first body is found (the
-     * first recording of a run)? openFile() turns this off.
-     */
-    bool openAtFirstRow = true;
-
-    /**
-     * One entry per entry of model.markers, which MarkerPersistor copies
-     * from tick.markers in the same order: true if a body found in the
-     * last process() used that point for its pose. A point no body used
-     * is a candidate ghost. Read by ProcessorCollection for the view.
-     */
-    std::vector<bool> markerInBody;
 
     void invalidateRigidBody(RigidBody* rb) {
         tripletCache.erase(rb);
@@ -678,11 +600,9 @@ public:
             if(rb->bodyFound && !shouldWriteRBs){
                 shouldWriteRBs = true;
 
-                // The first file of a run is opened here, as before; after
-                // a New recording only openFile() opens it:
-                if(!rbFileStream.is_open() && openAtFirstRow){
-                    rbFileStream.open(FILE_NAME);
-                    rbFileStream << FILE_HEADER;
+                if(!rbFileStream.is_open()){
+                    rbFileStream.open("cam_rigidBodies.csv");
+                    rbFileStream << "Time,RigidBody,Found,Position,Quaternion" << "\n";
                 }
             }
 
@@ -690,8 +610,5 @@ public:
                 rbFileStream << tick.timestamp << "," << rb->label << "," << rb->bodyFound << "," << rb->pose.getPosition() << "," << rb->pose.getQuaternion() << "\n";
             }
         }
-
-        // Keep which points the found bodies used (see markerInBody):
-        markerInBody = usedCandidates;
     }
 };
